@@ -10164,35 +10164,28 @@ def main() -> None:
     log.info("           batch cooldown, DB-backed progress, fixed entity resolution")
     run_bot()
 
+# ── Render free-tier health server (keeps process alive) ─────────────
+def _start_render_health_server():
+    """Tiny HTTP server on $PORT so Render free web service doesn't kill the bot."""
+    import os
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    port = int(os.environ.get("PORT", "10000"))
+    class _H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"OK")
+        def log_message(self, *args):
+            pass
+    try:
+        HTTPServer(("0.0.0.0", port), _H).serve_forever()
+    except Exception as e:
+        print(f"[health] failed: {e}")
+
+import threading as _th
+_th.Thread(target=_start_render_health_server, daemon=True, name="RenderHealth").start()
+print("[health] Render health server started on PORT")
 
 if __name__ == "__main__":
-    # Register shutdown hook to flush Google Drive write cache on exit
-    if os.path.exists("/content"):
-        import atexit
-        def _flush_gdrive_on_exit():
-            try:
-                from google.colab import drive  # type: ignore
-                log.info("[shutdown] Flushing Google Drive writes to prevent data loss...")
-                drive.flush_and_unmount()
-                log.info("[shutdown] Google Drive flushed successfully.")
-            except Exception as exc:
-                log.warning(f"[shutdown] Failed to flush Google Drive: {exc}")
-        atexit.register(_flush_gdrive_on_exit)
-    # If in Colab, make sure cryptg is installed to prevent connection timeouts/drops during large file uploads
-    if os.path.exists("/content"):
-        try:
-            import cryptg
-            _ = cryptg
-        except ImportError:
-            import subprocess
-            log.info("[startup] cryptg is missing, installing it to speed up transfers...")
-            try:
-                subprocess.check_call([sys.executable, "-m", "pip", "install", "cryptg"])
-
-                import cryptg
-                _ = cryptg
-                log.info("[startup] cryptg installed successfully.")
-            except Exception as exc:
-                log.warning(f"[startup] Failed to install cryptg: {exc}")
-
     main()
